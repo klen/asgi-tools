@@ -7,7 +7,6 @@ from __future__ import annotations
 from io import BytesIO
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import unquote_to_bytes
 
 from multidict import MultiDict
 
@@ -168,6 +167,28 @@ class MultipartReader(FormReader):
         self.headers = {}
 
 
+_HEXBYTE = {
+    (a + b).encode(): bytes.fromhex(a + b)
+    for a in "0123456789ABCDEFabcdef"
+    for b in "0123456789ABCDEFabcdef"
+}
+
+
 def unquote_plus(value: bytearray) -> bytes:
-    value = value.replace(b"+", b" ")
-    return unquote_to_bytes(bytes(value))
+    """Decode the form value: '+' means space, '%XX' means a byte.
+
+    Hand-rolled instead of unquote_to_bytes() because it avoids a pass over the data.
+    """
+    data = bytes(value).replace(b"+", b" ")
+    bits = data.split(b"%")
+    if len(bits) == 1:
+        return data
+
+    res = bits[0]
+    for item in bits[1:]:
+        try:
+            res += _HEXBYTE[item[:2]] + item[2:]
+        except KeyError:  # not a hex escape, keep it as is
+            res += b"%" + item
+
+    return res

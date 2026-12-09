@@ -107,11 +107,12 @@ cdef class QueryStringParser(BaseParser):
         cdef int data_len = prune_data(len(data), self.cursize, self.max_size)
         cdef int idx = 0
         cdef unsigned char state = self.state
-        cdef char ch
+        cdef const char* buf = data
+        cdef unsigned char ch
         cdef int sep_pos, equals_pos
 
         while idx < data_len:
-            ch = data[idx]
+            ch = buf[idx]
             if state == STATE_BEFORE_FIELD:
 
                 if not (ch == AMPERSAND or ch == SEMICOLON):
@@ -187,9 +188,7 @@ cdef unsigned char STATE_HEADER_VALUE_START        = 4
 cdef unsigned char STATE_HEADER_VALUE              = 5
 cdef unsigned char STATE_HEADER_VALUE_ALMOST_DONE  = 6
 cdef unsigned char STATE_HEADERS_ALMOST_DONE       = 7
-cdef unsigned char STATE_PART_DATA_START           = 8
 cdef unsigned char STATE_PART_DATA                 = 9
-cdef unsigned char STATE_PART_DATA_END             = 10
 cdef unsigned char STATE_END                       = 11
 
 
@@ -263,9 +262,6 @@ cdef class MultipartParser(BaseParser):
 
         self.boundary = b'\r\n--' + boundary
 
-        # Get a set of characters that belong to our boundary.
-        self.boundary_chars = frozenset(self.boundary)
-
         # We also create a lookbehind list.
         # Note: the +8 is since we can have, at maximum, "\r\n--" + boundary +
         # "--\r\n" at the final boundary, and the length of '\r\n--' and
@@ -281,11 +277,13 @@ cdef class MultipartParser(BaseParser):
         cdef short flags = self.flags
         cdef bytes boundary = self.boundary
         cdef unsigned int boundary_len = len(boundary)
-        cdef char ch
-        cdef int boundary_end, prev_index
+        cdef const char* buf = data
+        cdef unsigned char ch
+        cdef int prev_index
+        cdef object pos
 
         while idx < data_len:
-            ch = data[idx]
+            ch = buf[idx]
 
             if state == STATE_START_BOUNDARY:
                 # Check to ensure that the last 2 characters in our boundary
@@ -387,36 +385,24 @@ cdef class MultipartParser(BaseParser):
                 state = STATE_PART_DATA
 
             elif state == STATE_PART_DATA:
-                # We're processing our part data right now.  During this, we
-                # need to efficiently search for our boundary, since any data
-                # on any number of lines can be a part of the current data.
-                # We use the Boyer-Moore-Horspool algorithm to efficiently
-                # search through the remainder of the buffer looking for our
-                # boundary.
+                # Search for the next boundary in the part data.
 
                 # Save the current value of our index.  We use this in case we
                 # find part of a boundary, but it doesn't match fully.
                 prev_index = index
 
-                # Set up variables.
-                boundary_end = boundary_len - 1
-                boundary_chars = self.boundary_chars
-
-                # If our index is 0, we're starting a new part, so start our
-                # search.
+                # If our index is 0, we're starting a new part, so search for the
+                # next boundary. bytes.find runs in C and replaces a per-byte scan.
                 if index == 0:
-                    # Search forward until we either hit the end of our buffer,
-                    # or reach a character that's in our boundary.
-                    idx += boundary_end
-                    while idx < data_len - 1 and data[idx] not in boundary_chars:
-                        idx += boundary_len
-
-                    # Reset i back the length of our boundary, which is the
-                    # earliest possible location that could be our match (i.e.
-                    # if we've just broken out of our loop since we saw the
-                    # last character in our boundary)
-                    idx -= boundary_end
-                    ch = data[idx]
+                    pos = data.find(boundary, idx)
+                    if pos == -1:
+                        # Keep the tail back, it may be a boundary split between
+                        # chunks. The matcher below compares it byte by byte.
+                        pos = <int>data_len - <int>boundary_len
+                        if pos < idx:
+                            pos = idx
+                    idx = pos
+                    ch = buf[idx]
 
                 # Now, we have a couple of cases here.  If our index is before
                 # the end of the boundary...

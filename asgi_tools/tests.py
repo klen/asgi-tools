@@ -80,10 +80,7 @@ class TestResponse(Response):
     async def body(self) -> bytes:
         """Load response body."""
         if self.content is None:
-            body = b""
-            async for chunk in self.stream():
-                body += chunk
-            self.content = body
+            self.content = b"".join([chunk async for chunk in self.stream()])
 
         return self.content
 

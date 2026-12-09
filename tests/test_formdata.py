@@ -152,6 +152,48 @@ def test_multipart(basename, gen_request):
             assert data == expected["data"]
 
 
+@pytest.mark.parametrize("chunk_size", [1, 2, 3, 7])
+def test_multipart_small_chunks(chunk_size, gen_request):
+    """Chunks shorter than the boundary must not lose or duplicate part data."""
+    raw = (
+        b"--a-long-boundary-for-the-test\r\n"
+        b'Content-Disposition: form-data; name="f"; filename="a.bin"\r\n'
+        b"\r\n" + b"0123456789" * 4 + b"\r\n"
+        b"--a-long-boundary-for-the-test\r\n"
+        b'Content-Disposition: form-data; name="n"\r\n\r\nvalue\r\n'
+        b"--a-long-boundary-for-the-test--\r\n"
+    )
+    request = gen_request(
+        headers={"content-type": "multipart/form-data; boundary=a-long-boundary-for-the-test"}
+    )
+    reader = MultipartReader("utf-8", None, 0)
+    parser = reader.init_parser(request, 0)
+    for pos in range(0, len(raw), chunk_size):
+        parser.write(raw[pos : pos + chunk_size])
+    parser.finalize()
+
+    assert reader.form["n"] == "value"
+    assert reader.form["f"].read() == b"0123456789" * 4
+
+
+def test_multipart_binary_boundary(gen_request):
+    """A non-ASCII boundary byte must be matched as a byte value 0-255."""
+    raw = (
+        b"--\xe9bound\r\n"
+        b'Content-Disposition: form-data; name="f"; filename="a.bin"\r\n\r\n'
+        b"binary\x00\xe9data\r\n"
+        b"--\xe9bound--\r\n"
+    )
+    request = gen_request(headers={"content-type": "multipart/form-data; boundary=\xe9bound"})
+    reader = MultipartReader("latin-1", None, 0)
+    parser = reader.init_parser(request, 0)
+    for pos in range(0, len(raw), 5):
+        parser.write(raw[pos : pos + 5])
+    parser.finalize()
+
+    assert reader.form["f"].read() == b"binary\x00\xe9data"
+
+
 # Utils
 # -----
 

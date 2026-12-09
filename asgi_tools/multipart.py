@@ -196,9 +196,7 @@ STATE_HEADER_VALUE_START = 4
 STATE_HEADER_VALUE = 5
 STATE_HEADER_VALUE_ALMOST_DONE = 6
 STATE_HEADERS_ALMOST_DONE = 7
-STATE_PART_DATA_START = 8
 STATE_PART_DATA = 9
-STATE_PART_DATA_END = 10
 STATE_END = 11
 
 
@@ -259,7 +257,6 @@ class MultipartParser(BaseParser):
 
     __slots__ = (
         "boundary",
-        "boundary_chars",
         "callbacks",
         "cursize",
         "flags",
@@ -289,9 +286,6 @@ class MultipartParser(BaseParser):
             boundary = boundary.encode("latin-1")
 
         self.boundary = b"\r\n--" + boundary
-
-        # Get a set of characters that belong to our boundary.
-        self.boundary_chars = frozenset(self.boundary)
 
         # We also create a lookbehind list.
         # Note: the +8 is since we can have, at maximum, "\r\n--" + boundary +
@@ -418,35 +412,19 @@ class MultipartParser(BaseParser):
                 state = STATE_PART_DATA
 
             elif state == STATE_PART_DATA:
-                # We're processing our part data right now.  During this, we
-                # need to efficiently search for our boundary, since any data
-                # on any number of lines can be a part of the current data.
-                # We use the Boyer-Moore-Horspool algorithm to efficiently
-                # search through the remainder of the buffer looking for our
-                # boundary.
+                # Search for the next boundary in the part data.
 
                 # Save the current value of our index.  We use this in case we
                 # find part of a boundary, but it doesn't match fully.
                 prev_index = index
 
-                # Set up variables.
-                boundary_end = boundary_len - 1
-                boundary_chars = self.boundary_chars
-
-                # If our index is 0, we're starting a new part, so start our
-                # search.
+                # If our index is 0, we're starting a new part, so search for the
+                # next boundary. bytes.find runs in C and replaces a per-byte scan.
                 if index == 0:
-                    # Search forward until we either hit the end of our buffer,
-                    # or reach a character that's in our boundary.
-                    idx += boundary_end
-                    while idx < data_len - 1 and data[idx] not in boundary_chars:
-                        idx += boundary_len
-
-                    # Reset i back the length of our boundary, which is the
-                    # earliest possible location that could be our match (i.e.
-                    # if we've just broken out of our loop since we saw the
-                    # last character in our boundary)
-                    idx -= boundary_end
+                    pos = data.find(boundary, idx)
+                    # Not found: keep the tail back, it may be a boundary split
+                    # between chunks. The matcher below compares it byte by byte.
+                    idx = pos if pos != -1 else max(idx, data_len - boundary_len)
                     ch = data[idx]
 
                 # Now, we have a couple of cases here.  If our index is before

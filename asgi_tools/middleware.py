@@ -364,7 +364,8 @@ class RouterMiddleware(BaseMiddleware):
         self, scope: TASGIScope
     ) -> tuple[Callable[..., Any], Mapping[str, Any] | None]:
         """Lookup for a callback."""
-        path = f"{scope.get('root_path', '')}{scope['path']}"
+        root_path = scope.get("root_path", "")
+        path = root_path + scope["path"] if root_path else scope["path"]
         host = parse_host(scope["headers"]) if self.use_hosts else None
         try:
             match = self.router(path, scope["method"], host)

@@ -249,10 +249,8 @@ class Request(TASGIScope):
         `body = await request.body()`
         """
         if self._body is None:
-            data = bytearray()
-            async for chunk in self.stream():
-                data.extend(chunk)
-            self._body = bytes(data)
+            # b"".join returns the chunk itself when the body arrives in one piece
+            self._body = b"".join([chunk async for chunk in self.stream()])
 
         return self._body
 
