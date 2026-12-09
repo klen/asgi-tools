@@ -25,7 +25,7 @@ from .errors import ASGIConnectionClosedError, ASGIError
 from .request import Request
 
 if TYPE_CHECKING:
-    from .types import TASGIMessage, TASGIReceive, TASGIScope, TASGISend
+    from .types import TASGIHeaders, TASGIMessage, TASGIReceive, TASGIScope, TASGISend
 
 T = TypeVar("T")
 TContent = TypeVar("TContent", str, bytes, dict[str, Any], list[Any], None)
@@ -293,6 +293,32 @@ class ResponseFile(ResponseStream):
         headers.setdefault("last-modified", formatdate(stat.st_mtime, usegmt=True))
         etag = str(stat.st_mtime) + "-" + str(stat.st_size)
         headers.setdefault("etag", md5(etag.encode()).hexdigest())  # noqa: S324
+
+    async def __call__(
+        self,
+        scope: TASGIScope,
+        receive: TASGIReceive,
+        send: TASGISend,
+    ) -> None:
+        """Answer 304 if the client already has the current file."""
+        headers = self.headers
+        etag, last_modified = headers.get("etag"), headers.get("last-modified")
+        if is_not_modified(scope["headers"], etag, last_modified):
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": HTTPStatus.NOT_MODIFIED.value,
+                    "headers": [
+                        (name.encode(BASE_ENCODING), value.encode(BASE_ENCODING))
+                        for name, value in (("etag", etag), ("last-modified", last_modified))
+                        if value
+                    ],
+                },
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+
+        await super().__call__(scope, receive, send)
 
 
 class ResponseWebSocket(Response):
@@ -562,6 +588,21 @@ def parse_websocket_msg(msg: TASGIMessage, charset: str | None = None) -> TASGIM
         return cast("bytes", data).decode(charset or DEFAULT_CHARSET)
 
     return msg
+
+
+def is_not_modified(
+    headers: TASGIHeaders, etag: str | None = None, last_modified: str | None = None
+) -> bool:
+    """Check the request's conditional headers against the given validators."""
+    etag_bytes = etag.encode(BASE_ENCODING) if etag else b""
+    for name, value in headers:
+        key = name.lower()
+        if key == b"if-none-match" and etag_bytes:
+            return value.strip() == b"*" or etag_bytes in value
+        if key == b"if-modified-since" and last_modified:
+            return value.decode(BASE_ENCODING) == last_modified
+
+    return False
 
 
 async def empty() -> AsyncGenerator[bytes, None]:

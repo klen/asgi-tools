@@ -320,5 +320,6 @@ async def test_parse_response():
 
 async def read_response(response) -> List[TASGIMessage]:
     messages = []
-    await response(None, partial(aio_sleep, 10), to_awaitable(messages.append))
+    scope = {"type": "http", "headers": []}
+    await response(scope, partial(aio_sleep, 10), to_awaitable(messages.append))
     return messages

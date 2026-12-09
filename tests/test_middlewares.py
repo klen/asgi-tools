@@ -229,6 +229,15 @@ async def test_staticfiles_middleware(client_cls, app):
     text = await res.text()
     assert '"""test middlewares"""' in text
 
+    res = await client.get("/static/test_middlewares.py", headers={"if-none-match": "nope"})
+    assert res.status_code == 200
+    res = await client.get(
+        "/static/test_middlewares.py",
+        headers={"if-none-match": res.headers["etag"], "if-modified-since": "nope"},
+    )
+    assert res.status_code == 304
+    assert not await res.body()
+
     res = await client.get("/static/fixtures/multipart/CR_in_header.http")
     assert res.status_code == 200
     text = await res.text()
