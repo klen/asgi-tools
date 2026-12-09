@@ -105,8 +105,8 @@ release:
 	@git checkout main
 	@git merge develop
 	@VERSION="$$(uvx bump-my-version show current_version)"; \
-		git push origin main; \
-		git tag -a "$$VERSION" -m "$$VERSION"; \
+		git push origin main && \
+		git tag -a "$$VERSION" -m "$$VERSION" && \
 		git push origin tag "$$VERSION"
 	@git checkout develop
 	@git merge main
