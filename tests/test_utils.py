@@ -16,7 +16,6 @@ def test_parse_options_header():
     assert ct == "form-data"
     assert opts == {"name": "test_client.py", "filename": "test_client.py"}
 
-
     ct, opts = parse_options_header("text/plain; charset")
     assert ct == "text/plain"
     assert opts == {}
